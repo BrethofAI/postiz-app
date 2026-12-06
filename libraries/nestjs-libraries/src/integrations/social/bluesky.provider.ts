@@ -86,6 +86,46 @@ async function buildLinkCard(agent: BskyAgent, uri: string) {
       return undefined;
     }
 
+    // Bluesky's own card service first: the same one its app asks, and it
+    // reads pages that answer a server with an empty shell (YouTube does).
+    let fromService:
+      | { title?: string; description?: string; image?: string }
+      | undefined;
+    try {
+      const answer = await getSsrfSafeFetch()(
+        `https://cardyb.bsky.app/v1/extract?url=${encodeURIComponent(uri)}`,
+        { signal: AbortSignal.timeout(10000) } as any
+      );
+      if (answer.ok) {
+        fromService = await answer.json();
+      }
+    } catch (err) {
+      // fall through to reading the page ourselves
+    }
+
+    if (fromService?.title) {
+      let serviceThumb: BlobRef | undefined;
+      if (fromService.image) {
+        try {
+          const { buffer } = await reduceImageBySize(fromService.image);
+          serviceThumb = (await agent.uploadBlob(new Blob([buffer]))).data
+            .blob;
+        } catch (err) {
+          // a card without a picture is still a card
+        }
+      }
+
+      return {
+        $type: 'app.bsky.embed.external',
+        external: {
+          uri,
+          title: String(fromService.title).slice(0, 300),
+          description: String(fromService.description || '').slice(0, 1000),
+          ...(serviceThumb ? { thumb: serviceThumb } : {}),
+        },
+      };
+    }
+
     const page = await getSsrfSafeFetch()(uri, {
       headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Postiz link card)' },
       signal: AbortSignal.timeout(10000),
