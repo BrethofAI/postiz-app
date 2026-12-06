@@ -1,4 +1,6 @@
 import {
+  IsArray,
+  ValidateNested,
   IsBoolean,
   IsIn,
   IsOptional,
@@ -7,6 +9,7 @@ import {
   IsUrl,
 } from 'class-validator';
 import { JSONSchema } from 'class-validator-jsonschema';
+import { Type } from 'class-transformer';
 
 // Maximum characters Facebook allows on a background ("text format") post.
 export const FACEBOOK_PRESET_MAX_CHARS = 130;
@@ -100,6 +103,16 @@ export const FACEBOOK_PRESETS: FacebookPreset[] = [
   { id: '1365883126823705', name: 'Solid blue' },
 ];
 
+export class FacebookCaptionDto {
+  // Facebook locale of the caption file, e.g. "en_US", "de_DE", "pt_BR"
+  @IsString()
+  locale: string;
+
+  // Public address of a timed SubRip (.srt) file
+  @IsString()
+  url: string;
+}
+
 export class FacebookDto {
   @JSONSchema({
     description:
@@ -135,4 +148,22 @@ export class FacebookDto {
       'Labels the post as AI generated. Text, link and photo posts only - Facebook has no AI label for the video posts and stories published here, so it is discarded for those.',
   })
   made_with_ai?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @JSONSchema({
+    description:
+      'Facebook video category (content_category), e.g. "SCIENCE", "ENTERTAINMENT", "EDUCATION". Video posts only.',
+  })
+  content_category?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => FacebookCaptionDto)
+  @JSONSchema({
+    description:
+      'Caption (subtitle) files to attach to a video post, one .srt per Facebook locale. The first one is the default locale.',
+  })
+  captions?: FacebookCaptionDto[];
 }

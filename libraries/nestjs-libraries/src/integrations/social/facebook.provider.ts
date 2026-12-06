@@ -16,6 +16,8 @@ import {
   BadBody,
   SocialAbstract,
   ValidityMedia,
+  PublishedWithError,
+  RefreshToken,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import {
   FacebookDto,
@@ -933,6 +935,9 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
               ...(firstPost?.settings?.title
                 ? { title: firstPost.settings.title }
                 : {}),
+              ...(firstPost?.settings?.content_category
+                ? { content_category: firstPost.settings.content_category }
+                : {}),
               published: true,
             }),
           },
@@ -942,6 +947,22 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
 
       finalUrl = 'https://www.facebook.com/reel/' + videoId;
       finalId = videoId;
+
+      const captionProblems = await this.uploadVideoCaptions(
+        videoId,
+        accessToken,
+        firstPost?.settings?.captions || []
+      );
+      // the video is live: a rejected caption file is reported, never lost
+      if (captionProblems.length) {
+        throw new PublishedWithError(
+          this.identifier,
+          firstPost.id,
+          finalId,
+          finalUrl,
+          captionProblems.join(' | ')
+        );
+      }
     } else {
       const uploadPhotos = !firstPost?.media?.length
         ? []
@@ -1069,6 +1090,48 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
         status: 'success',
       },
     ];
+  }
+
+  // One .srt per locale on the video's captions edge. Facebook reads the
+  // locale from the file name (name.en_US.srt). Each file is tried on its own.
+  private async uploadVideoCaptions(
+    videoId: string,
+    accessToken: string,
+    captions: { locale: string; url: string }[]
+  ): Promise<string[]> {
+    const problems: string[] = [];
+    const defaultLocale = captions[0]?.locale;
+
+    for (const caption of captions) {
+      try {
+        const file = await (
+          await this.fetch(caption.url, {}, 'read caption file')
+        ).arrayBuffer();
+
+        const form = new FormData();
+        form.append('default_locale', defaultLocale);
+        form.append(
+          'captions_file',
+          new Blob([file], { type: 'application/octet-stream' }),
+          `captions.${caption.locale}.srt`
+        );
+
+        await this.fetch(
+          `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${videoId}/captions?access_token=${accessToken}`,
+          { method: 'POST', body: form },
+          'upload video captions'
+        );
+      } catch (err) {
+        if (err instanceof RefreshToken) {
+          throw err;
+        }
+        problems.push(
+          `captions ${caption.locale}: ${(err as Error)?.message || 'failed'}`
+        );
+      }
+    }
+
+    return problems;
   }
 
   async comment(
