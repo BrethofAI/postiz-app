@@ -67,14 +67,17 @@ async function start() {
     })
   );
 
-  // the public API's booking carries the same bodies as /posts (caption files
-  // in many languages travel as text in a booking's settings)
-  app.use(
-    ['/copilot/{*splat}', '/posts', '/public/v1/posts'],
-    (req: any, res: any, next: any) => {
-      json({ limit: '50mb' })(req, res, next);
-    }
-  );
+  app.use(['/copilot/{*splat}', '/posts'], (req: any, res: any, next: any) => {
+    json({ limit: '50mb' })(req, res, next);
+  });
+
+  // A booking through the public API carries caption files in many languages
+  // as text in its settings (a long video in every Facebook locale measures
+  // about 4 MB). The body is parsed before the key is checked, so the limit
+  // stays close to that instead of the 50mb of the signed-in routes above.
+  app.use('/public/v1/posts', (req: any, res: any, next: any) => {
+    json({ limit: '10mb' })(req, res, next);
+  });
 
   // Meta delivers many comments in one automation webhook: the bytes are
   // kept as they came, the signature is checked over them and only then they
