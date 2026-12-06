@@ -671,8 +671,18 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
     // Start a resumable upload session: nothing exists on the channel until
     // the final byte is received, so nothing here is irreversible yet - the
     // bytes themselves are streamed by finalizePost, outside this activity.
+    // translated titles and descriptions travel with the upload itself;
+    // YouTube accepts them only together with the language of the original
+    const localizations = settings?.defaultLanguage
+      ? (settings?.localizations ?? []).filter(
+          (l) => l?.language && l.language !== settings.defaultLanguage
+        )
+      : [];
+
     const session = await this.fetch(
-      'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=id,snippet,status&notifySubscribers=true',
+      `https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=id,snippet,status${
+        localizations.length ? ',localizations' : ''
+      }&notifySubscribers=true`,
       {
         method: 'POST',
         headers: {
@@ -688,7 +698,26 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
             ...(settings?.tags?.length
               ? { tags: settings.tags.map((p) => p.label) }
               : {}),
+            ...(settings?.categoryId
+              ? { categoryId: settings.categoryId }
+              : {}),
+            ...(settings?.defaultLanguage
+              ? { defaultLanguage: settings.defaultLanguage }
+              : {}),
           },
+          ...(localizations.length
+            ? {
+                localizations: Object.fromEntries(
+                  localizations.map((l) => [
+                    l.language,
+                    {
+                      title: l.title,
+                      description: l.description ?? firstPost?.message ?? '',
+                    },
+                  ])
+                ),
+              }
+            : {}),
           status: {
             privacyStatus: settings.type,
             selfDeclaredMadeForKids: settings.selfDeclaredMadeForKids === 'yes',

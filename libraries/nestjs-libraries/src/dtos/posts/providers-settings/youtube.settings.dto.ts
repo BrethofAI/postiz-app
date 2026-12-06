@@ -65,6 +65,23 @@ export class YoutubeTagsSettings {
   label: string;
 }
 
+export class YoutubeLocalizationSettings {
+  // BCP-47 code as YouTube lists it (i18nLanguages), e.g. "de", "pt-BR", "zh-Hant"
+  @IsString()
+  @MinLength(2)
+  language: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(100)
+  title: string;
+
+  @IsString()
+  @MaxLength(5000)
+  @IsOptional()
+  description?: string;
+}
+
 export class YoutubeSettingsDto {
   // YouTube's own limits only (title 1-100 characters), the Required Minimum
   // Functionality does not allow more
@@ -101,4 +118,30 @@ export class YoutubeSettingsDto {
       'Discloses that the video has realistic altered or AI generated content (YouTube shows its altered or synthetic content label). YouTube asks for it only when the content looks realistic, not for animation or clearly unrealistic content.',
   })
   made_with_ai?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @JSONSchema({
+    description:
+      'YouTube video category id (e.g. "28" Science & Technology). Without it YouTube uses its default category.',
+  })
+  categoryId?: string;
+
+  @IsOptional()
+  @IsString()
+  @JSONSchema({
+    description:
+      'Language of the title and description (BCP-47, e.g. "en"). Required by YouTube when localizations are sent.',
+  })
+  defaultLanguage?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => YoutubeLocalizationSettings)
+  @JSONSchema({
+    description:
+      'Title and description in other languages. YouTube shows each viewer the one matching their language. Needs defaultLanguage.',
+  })
+  localizations?: YoutubeLocalizationSettings[];
 }
