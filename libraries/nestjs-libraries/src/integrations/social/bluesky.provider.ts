@@ -453,8 +453,13 @@ export class BlueskyProvider extends SocialAbstract implements SocialProvider {
     });
 
     try {
+      // The account's permanent id (its DID, kept as the channel's internalId
+      // since it was connected) logs in whatever the handle is today: a
+      // renamed account keeps posting. The typed handle is the fallback.
       await agent.login({
-        identifier: this.loginIdentifier(body),
+        identifier: integration.internalId?.startsWith('did:')
+          ? integration.internalId
+          : this.loginIdentifier(body),
         password: body.password,
       });
     } catch (err: any) {
