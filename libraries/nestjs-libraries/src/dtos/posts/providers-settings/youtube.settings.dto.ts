@@ -82,6 +82,23 @@ export class YoutubeLocalizationSettings {
   description?: string;
 }
 
+export class YoutubeCaptionSettings {
+  // BCP-47 code of the caption track, e.g. "en"
+  @IsString()
+  @MinLength(2)
+  language: string;
+
+  // Public address of a timed caption file (SubRip .srt or WebVTT .vtt)
+  @IsString()
+  @MinLength(1)
+  url: string;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(150)
+  name?: string;
+}
+
 export class YoutubeSettingsDto {
   // YouTube's own limits only (title 1-100 characters), the Required Minimum
   // Functionality does not allow more
@@ -144,4 +161,30 @@ export class YoutubeSettingsDto {
       'Title and description in other languages. YouTube shows each viewer the one matching their language. Needs defaultLanguage.',
   })
   localizations?: YoutubeLocalizationSettings[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => YoutubeCaptionSettings)
+  @JSONSchema({
+    description:
+      'Caption (subtitle) files to attach after the upload, one per language. Timed files only (.srt or .vtt).',
+  })
+  captions?: YoutubeCaptionSettings[];
+
+  @IsOptional()
+  @IsString()
+  @JSONSchema({
+    description: 'Id of a playlist of the channel to add the video to.',
+  })
+  playlistId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(10000)
+  @JSONSchema({
+    description:
+      'A comment posted by the channel under the video once it is up. YouTube has no API to pin it.',
+  })
+  firstComment?: string;
 }

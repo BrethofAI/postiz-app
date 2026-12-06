@@ -29,6 +29,16 @@ import { setHeartbeatDetails } from '@gitroom/nestjs-libraries/temporal/temporal
 import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorator';
 import { DashboardFunction } from '@gitroom/nestjs-libraries/integrations/dashboard.function.decorator';
 
+// what is added to a video once it exists (captions, playlist, first comment)
+type YoutubeExtras = {
+  captions?: { language: string; url: string; name?: string }[];
+  playlistId?: string;
+  firstComment?: string;
+};
+
+const youtubeHasExtras = (extras?: YoutubeExtras) =>
+  !!(extras?.captions?.length || extras?.playlistId || extras?.firstComment);
+
 const clientAndYoutube = () => {
   const client = new google.auth.OAuth2({
     clientId: process.env.YOUTUBE_CLIENT_ID,
@@ -755,6 +765,17 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
           thumbnail:
             settings?.thumbnail?.path || firstPost?.media?.[0]?.thumbnail || '',
           postDbId: firstPost.id,
+          extras: {
+            ...(settings?.captions?.length
+              ? { captions: settings.captions }
+              : {}),
+            ...(settings?.playlistId
+              ? { playlistId: settings.playlistId }
+              : {}),
+            ...(settings?.firstComment
+              ? { firstComment: settings.firstComment }
+              : {}),
+          },
         },
       },
     ];
@@ -768,6 +789,7 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
       path: string;
       uploadedBytes: number;
       thumbnail: string;
+      extras?: YoutubeExtras;
       videoId?: string;
       postDbId?: string;
       processingSince?: number;
@@ -797,7 +819,7 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
 
     // the upload completed: the video exists, only the thumbnail may be left
     if ('videoId' in probe) {
-      if (pendingData.thumbnail) {
+      if (pendingData.thumbnail || youtubeHasExtras(pendingData.extras)) {
         return this.youtubeProcessingStatus(accessToken, {
           ...pendingData,
           videoId: probe.videoId,
@@ -826,6 +848,7 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
       path: string;
       uploadedBytes: number;
       thumbnail: string;
+      extras?: YoutubeExtras;
       videoId?: string;
       postDbId?: string;
       processingSince?: number;
@@ -942,7 +965,7 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
 
       // the video was just created and is still processing: the status check
       // waits for it before the thumbnail is set
-      if (pendingData.thumbnail) {
+      if (pendingData.thumbnail || youtubeHasExtras(pendingData.extras)) {
         return {
           status: 'pending',
           pendingData: { ...pendingData, videoId },
@@ -989,11 +1012,111 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
       }
     }
 
+    if (youtubeHasExtras(pendingData.extras)) {
+      const problems = await this.youtubeExtras(
+        accessToken,
+        videoId,
+        pendingData.extras!
+      );
+      // the video is live: what could not be added is reported, never lost
+      if (problems.length && pendingData.postDbId) {
+        throw new PublishedWithError(
+          this.identifier,
+          pendingData.postDbId,
+          videoId,
+          releaseURL,
+          problems.join(' | ')
+        );
+      }
+    }
+
     return {
       status: 'completed',
       postId: videoId,
       releaseURL,
     };
+  }
+
+  // Captions, playlist and first comment. Each one is tried on its own, so a
+  // rejected caption file does not cost the playlist or the comment; a token
+  // problem is left to the refresh + retry path like the thumbnail.
+  private async youtubeExtras(
+    accessToken: string,
+    videoId: string,
+    extras: YoutubeExtras
+  ): Promise<string[]> {
+    const { client, youtube } = clientAndYoutube();
+    client.setCredentials({ access_token: accessToken });
+    const youtubeClient = youtube(client);
+    const problems: string[] = [];
+
+    const attempt = async (what: string, run: () => Promise<unknown>) => {
+      try {
+        await this.runInConcurrent(run);
+      } catch (err) {
+        if (err instanceof RefreshToken) {
+          throw err;
+        }
+        problems.push(`${what}: ${(err as Error)?.message || 'failed'}`);
+      }
+    };
+
+    for (const caption of extras.captions || []) {
+      await attempt(`captions ${caption.language}`, async () =>
+        youtubeClient.captions.insert({
+          part: ['snippet'],
+          requestBody: {
+            snippet: {
+              videoId,
+              language: caption.language,
+              name: caption.name || '',
+            },
+          },
+          media: {
+            mimeType: 'application/octet-stream',
+            body: (
+              await this.getSsrfSafeAxios()({
+                url: caption.url,
+                method: 'GET',
+                responseType: 'stream',
+              })
+            ).data,
+          },
+        })
+      );
+    }
+
+    if (extras.playlistId) {
+      await attempt('playlist', async () =>
+        youtubeClient.playlistItems.insert({
+          part: ['snippet'],
+          requestBody: {
+            snippet: {
+              playlistId: extras.playlistId,
+              resourceId: { kind: 'youtube#video', videoId },
+            },
+          },
+        })
+      );
+    }
+
+    if (extras.firstComment) {
+      await attempt('first comment', async () =>
+        youtubeClient.commentThreads.insert({
+          part: ['snippet'],
+          requestBody: {
+            snippet: {
+              videoId,
+              topLevelComment: {
+                snippet: { textOriginal: extras.firstComment },
+              },
+            },
+          },
+        })
+      );
+    }
+
+    return problems;
   }
 
   // Old blocking behavior, kept for workflow versions before v1.0.6 that still
