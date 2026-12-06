@@ -67,9 +67,14 @@ async function start() {
     })
   );
 
-  app.use(['/copilot/{*splat}', '/posts'], (req: any, res: any, next: any) => {
-    json({ limit: '50mb' })(req, res, next);
-  });
+  // the public API's booking carries the same bodies as /posts (caption files
+  // in many languages travel as text in a booking's settings)
+  app.use(
+    ['/copilot/{*splat}', '/posts', '/public/v1/posts'],
+    (req: any, res: any, next: any) => {
+      json({ limit: '50mb' })(req, res, next);
+    }
+  );
 
   // Meta delivers many comments in one automation webhook: the bytes are
   // kept as they came, the signature is checked over them and only then they
