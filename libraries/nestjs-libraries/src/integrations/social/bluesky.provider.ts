@@ -77,6 +77,74 @@ async function reduceImageBySize(url: string, maxSizeKB = 976) {
 // status - it does NOT wait for the processing. The blob only exists once the
 // job completes; a BlobRef can't survive JSON serialization through the
 // workflow history, so callers re-read it from getVideoJobStatus when needed.
+// A post with a link and no media gets Bluesky's link card (title, text and
+// picture read from the page's own Open Graph tags). Any failure here only
+// costs the card: the post still goes out with the link as text.
+async function buildLinkCard(agent: BskyAgent, uri: string) {
+  try {
+    if (!(await isSafePublicHttpsUrl(uri))) {
+      return undefined;
+    }
+
+    const page = await getSsrfSafeFetch()(uri, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Postiz link card)' },
+      signal: AbortSignal.timeout(10000),
+    } as any);
+    if (!page.ok) {
+      return undefined;
+    }
+    const html = (await page.text()).slice(0, 500000);
+
+    const meta = (name: string) => {
+      const tag =
+        html.match(
+          new RegExp(
+            `<meta[^>]+(?:property|name)=["']${name}["'][^>]*>`,
+            'i'
+          )
+        )?.[0] || '';
+      return (tag.match(/content=["']([^"']*)["']/i)?.[1] || '')
+        .replace(/&amp;/g, '&')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .trim();
+    };
+
+    const title =
+      meta('og:title') ||
+      (html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1] || '').trim();
+    if (!title) {
+      return undefined;
+    }
+    const description = meta('og:description') || meta('description');
+    const image = meta('og:image');
+
+    let thumb: BlobRef | undefined;
+    if (image) {
+      try {
+        const { buffer } = await reduceImageBySize(
+          new URL(image, uri).toString()
+        );
+        thumb = (await agent.uploadBlob(new Blob([buffer]))).data.blob;
+      } catch (err) {
+        // a card without a picture is still a card
+      }
+    }
+
+    return {
+      $type: 'app.bsky.embed.external',
+      external: {
+        uri,
+        title: title.slice(0, 300),
+        description: description.slice(0, 1000),
+        ...(thumb ? { thumb } : {}),
+      },
+    };
+  } catch (err) {
+    return undefined;
+  }
+}
+
 async function startVideoUpload(
   agent: AtpAgent,
   videoPath: string
@@ -632,6 +700,17 @@ export class BlueskyProvider extends SocialAbstract implements SocialProvider {
       });
 
       await rt.detectFacets(agent);
+
+      if (!Object.keys(embed).length) {
+        const link = rt.facets
+          ?.flatMap((f) => f.features)
+          .find((f: any) => f?.$type === 'app.bsky.richtext.facet#link') as
+          | { uri?: string }
+          | undefined;
+        if (link?.uri) {
+          embed = (await buildLinkCard(agent, link.uri)) || {};
+        }
+      }
     } catch (err) {
       // Explicit verdicts keep their meaning: a failed video job fails the
       // post, an invalid login goes through the refresh-token flow.
