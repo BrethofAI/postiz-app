@@ -1097,16 +1097,18 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
   private async uploadVideoCaptions(
     videoId: string,
     accessToken: string,
-    captions: { locale: string; url: string }[]
+    captions: { locale: string; url?: string; content?: string }[]
   ): Promise<string[]> {
     const problems: string[] = [];
     const defaultLocale = captions[0]?.locale;
 
     for (const caption of captions) {
       try {
-        const file = await (
-          await this.fetch(caption.url, {}, 'read caption file')
-        ).arrayBuffer();
+        const file = caption.content
+          ? Buffer.from(caption.content, 'utf8')
+          : await (
+              await this.fetch(caption.url!, {}, 'read caption file')
+            ).arrayBuffer();
 
         const form = new FormData();
         form.append('default_locale', defaultLocale);

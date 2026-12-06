@@ -24,6 +24,7 @@ import {
 import * as process from 'node:process';
 import dayjs from 'dayjs';
 import { createReadStream, statSync } from 'fs';
+import { Readable } from 'stream';
 import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
 import { setHeartbeatDetails } from '@gitroom/nestjs-libraries/temporal/temporal.heartbeat';
 import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorator';
@@ -31,7 +32,12 @@ import { DashboardFunction } from '@gitroom/nestjs-libraries/integrations/dashbo
 
 // what is added to a video once it exists (captions, playlist, first comment)
 type YoutubeExtras = {
-  captions?: { language: string; url: string; name?: string }[];
+  captions?: {
+    language: string;
+    url?: string;
+    content?: string;
+    name?: string;
+  }[];
   playlistId?: string;
   firstComment?: string;
 };
@@ -1087,13 +1093,15 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
           },
           media: {
             mimeType: 'application/octet-stream',
-            body: (
-              await this.getSsrfSafeAxios()({
-                url: caption.url,
-                method: 'GET',
-                responseType: 'stream',
-              })
-            ).data,
+            body: caption.content
+              ? Readable.from([Buffer.from(caption.content, 'utf8')])
+              : (
+                  await this.getSsrfSafeAxios()({
+                    url: caption.url,
+                    method: 'GET',
+                    responseType: 'stream',
+                  })
+                ).data,
           },
         })
       );

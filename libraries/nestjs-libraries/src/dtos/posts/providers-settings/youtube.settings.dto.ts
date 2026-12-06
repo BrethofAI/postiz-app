@@ -88,10 +88,16 @@ export class YoutubeCaptionSettings {
   @MinLength(2)
   language: string;
 
-  // Public address of a timed caption file (SubRip .srt or WebVTT .vtt)
+  // The timed caption file (SubRip .srt or WebVTT .vtt): either its public
+  // address or its text itself. One of the two is needed.
   @IsString()
-  @MinLength(1)
-  url: string;
+  @IsOptional()
+  url?: string;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(300000)
+  content?: string;
 
   @IsString()
   @IsOptional()

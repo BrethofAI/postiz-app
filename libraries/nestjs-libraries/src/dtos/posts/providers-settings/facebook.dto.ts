@@ -108,9 +108,15 @@ export class FacebookCaptionDto {
   @IsString()
   locale: string;
 
-  // Public address of a timed SubRip (.srt) file
+  // The timed SubRip (.srt) file: either its public address or its text
+  // itself. One of the two is needed.
   @IsString()
-  url: string;
+  @IsOptional()
+  url?: string;
+
+  @IsString()
+  @IsOptional()
+  content?: string;
 }
 
 export class FacebookDto {
