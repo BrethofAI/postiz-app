@@ -1057,7 +1057,20 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
         if (err instanceof RefreshToken) {
           throw err;
         }
-        problems.push(`${what}: ${(err as Error)?.message || 'failed'}`);
+        // an error YouTube names only in its answer arrives here as "Unknown
+        // Error": read YouTube's own reason out of the failure details
+        const raw = String((err as any)?.details?.[0]?.json || '');
+        const reason =
+          raw.match(/"reason":"([^"]+)"/)?.[1] ||
+          raw.match(/"message":"([^"]{1,200})"/)?.[1];
+        const message = (err as Error)?.message;
+        problems.push(
+          `${what}: ${
+            (!message || message === 'Unknown Error') && reason
+              ? reason
+              : message || 'failed'
+          }`
+        );
       }
     };
 
